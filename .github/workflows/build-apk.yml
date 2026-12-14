@@ -1,0 +1,30 @@
+name: Generar APK Android
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - run: '[ -f .env ] || [ ! -f .env.example ] || cp .env.example .env'
+      - run: npm install
+      - run: '[ -d android ] || npx expo prebuild --platform android --no-install'
+      - run: cd android && chmod +x gradlew && ./gradlew assembleRelease
+      - name: Firmar APK
+        run: |
+          keytool -genkey -v -keystore release.keystore -alias sgr -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=SGR,O=LaSerena,C=CL"
+          APK_FILE=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          BUILD_TOOLS=$(ls $ANDROID_HOME/build-tools | sort -V | tail -n 1)
+          $ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign -p 4 "$APK_FILE" app-aligned.apk
+          $ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner sign --ks release.keystore --ks-pass pass:123456 --out SGR-La-Serena.apk app-aligned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SGR-La-Serena-APK
+          path: SGR-La-Serena.apk
