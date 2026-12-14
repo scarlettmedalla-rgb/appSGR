@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "SGR La Serena",
+    "slug": "sgr-la-serena",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#7A0E29"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "cl.laserena.sgr",
+      "infoPlist": {
+        "NSCameraUsageDescription": "SGR La Serena necesita acceso a la cámara para fotografiar evidencias de terreno.",
+        "NSPhotoLibraryUsageDescription": "SGR La Serena necesita acceso a tu galería para adjuntar evidencias fotográficas.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
+    },
+    "android": {
+      "package": "cl.laserena.sgr",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#7A0E29"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite seleccionar fotografías desde tu galería para adjuntar evidencias SGR.",
+          "cameraPermission": "Permite tomar fotografías en terreno para respaldar tus avances SGR."
+        }
+      ],
+      "expo-secure-store",
+      "expo-document-picker",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ]
+  }
+}
