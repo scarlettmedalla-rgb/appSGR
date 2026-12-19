@@ -43,7 +43,7 @@ cp .env.example .env
 Contenido base de `.env`:
 
 ```env
-EXPO_PUBLIC_API_URL=http://98.95.123.158
+EXPO_PUBLIC_API_URL=https://98.95.123.158
 EXPO_PUBLIC_DEMO_MODE=false
 ```
 
@@ -60,6 +60,18 @@ Todas las rutas REST están centralizadas en [`src/services/endpoints.ts`](src/s
 - Listado / detalle de compromisos: `API_ENDPOINTS.commitments.list` y `detail(id)`
 - Subida de evidencias (`multipart/form-data`): `API_ENDPOINTS.commitments.submitEvidence(id)`
 - Bandeja y aprobación/rechazo del Coordinador: `API_ENDPOINTS.coordinator.*`
+
+### Evidencia desde terreno
+
+La web y la app comparten el folio. Usa la API de la plataforma municipal que devuelve `tube_status`, `validation_status`, `intake_block_reason` y `awaiting_review`. El servidor calcula el avance de cada etapa. El porcentaje del folio es distinto del resultado trimestral de una persona.
+
+1. En la web, registra la atención con compromiso y asigna a la persona que hará la visita. El verificador debe aprobar el ingreso.
+2. Registra el seguimiento e inicia la gestión en la web. Antes de llegar a **En proceso** la app solo permite adjuntar respaldos tras la aprobación.
+3. Abre el folio en la app y toca **Registrar evidencia**. **Guardar avance** añade una foto y su descripción al historial. El folio sigue en proceso.
+4. Cuando esté resuelto, toca **Solicitar cierre**, adjunta la foto final, describe el resultado y confirma. Si el servidor confirma la revisión, la app bloquea nuevos envíos hasta la decisión. Los PDF solo sirven como respaldo.
+5. El verificador revisa en la web. Si pide correcciones, consulta el historial y vuelve a solicitar el cierre. Si aprueba, actualiza el detalle deslizando hacia abajo para ver el compromiso cumplido.
+
+Los envíos usan `accion` (`adjuntar`, `avance` o `solicitar_cierre`), `descripcion` y `archivo`. Para verificar las reglas con Node 22.6 o posterior ejecuta `node --experimental-strip-types --test tests/evidenceFlow.test.mjs` y `npm run typecheck`.
 
 ## 2. Ejecutar en Celular Físico (Expo Go)
 
@@ -83,7 +95,7 @@ npx expo start --tunnel
 
 ## 3. Generar APK para Android (Instalable en Celular Físico)
 
-El proyecto ya incluye `expo-build-properties` con `usesCleartextTraffic: true` en `app.json` para permitir tráfico HTTP hacia el servidor AWS (`http://98.95.123.158`) en dispositivos Android modernos.
+La compilación para AWS usa HTTPS. Revisa que el archivo `.env` de la máquina de compilación apunte a la API correcta. El flujo de GitHub Actions de este repositorio genera una clave temporal en cada ejecución. Android exige la misma clave para actualizar una instalación existente. Prueba el APK en un equipo de ensayo o con la clave original de firma.
 
 ```bash
 # Instalar EAS CLI (una sola vez)

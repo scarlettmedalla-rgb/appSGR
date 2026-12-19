@@ -27,8 +27,9 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
       {showNumbers ? (
         <View style={styles.labelRow}>
           <Text style={styles.ratioText}>
-            <Text style={styles.ratioStrong}>{current}</Text> / {target}
-            {unitLabel ? ` ${unitLabel}` : ''}
+            {unitLabel === '%' ? 'Avance del folio' : (
+              <><Text style={styles.ratioStrong}>{current}</Text> / {target} {unitLabel}</>
+            )}
           </Text>
           <Text style={[styles.percentText, { color: statusStyle.color }]}>
             {percent}%

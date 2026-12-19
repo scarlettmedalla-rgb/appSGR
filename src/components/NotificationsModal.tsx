@@ -1,3 +1,4 @@
+import { evidenceStage } from '../utils/evidenceFlow';
 import React from 'react';
 import {
   FlatList,
@@ -43,11 +44,11 @@ export function buildEvidenceNotifications(
   }
 
   commitments.forEach((c) => {
-    if (c.status === 'CUMPLIDO' || c.status === 'APROBADO') return;
+    if (evidenceStage(c).mode !== 'work') return;
 
     const urgency = getDueDateUrgency(c.dueDate);
 
-    if (c.status === 'OBSERVADO' || c.status === 'RECHAZADO') {
+    if (c.status === 'OBSERVADO') {
       items.push({
         id: `notif-obs-${c.id}`,
         type: 'OBSERVED',
@@ -64,7 +65,7 @@ export function buildEvidenceNotifications(
         id: `notif-over-${c.id}`,
         type: 'OVERDUE',
         title: `Fecha límite vencida · ${c.code}`,
-        message: `"${c.title}" (${urgency.label}). Sube tu evidencia fotográfica o PDF cuanto antes.`,
+        message: `"${c.title}" (${urgency.label}). Revisa el folio y registra la gestión pendiente.`,
         tag: urgency.label,
         commitment: c,
       });

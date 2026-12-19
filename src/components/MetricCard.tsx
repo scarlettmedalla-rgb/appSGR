@@ -40,7 +40,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
       <Text style={styles.value} numberOfLines={1}>
         {value}
       </Text>
-      <Text style={styles.label} numberOfLines={1}>
+      <Text style={styles.label} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>
         {label}
       </Text>
     </Container>
@@ -50,11 +50,11 @@ export const MetricCard: React.FC<MetricCardProps> = ({
 const styles = StyleSheet.create({
   card: {
     flex: 1,
-    minWidth: 76,
+    minWidth: 0,
     backgroundColor: COLORS.surface,
     borderRadius: RADII.card,
     paddingVertical: 12,
-    paddingHorizontal: 10,
+    paddingHorizontal: 6,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     gap: 4,

@@ -115,7 +115,7 @@ const MainTabsNavigator: React.FC = () => {
         name="CommitmentsTab"
         component={CommitmentsStackNavigator}
         options={{
-          tabBarLabel: 'Compromisos',
+          tabBarLabel: 'Folios',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'clipboard' : 'clipboard-outline'}

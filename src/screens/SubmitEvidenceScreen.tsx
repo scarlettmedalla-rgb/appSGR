@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -17,12 +17,13 @@ import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/nativ
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useAuth } from '../context/AuthContext';
 import { commitmentsService } from '../services/commitmentsService';
 import { parseApiError } from '../services/api';
 import { UPLOAD_LIMITS } from '../services/endpoints';
-import { Commitment, LocalAttachment } from '../types/sgr';
+import { evidenceAction, evidenceReceipt, evidenceStage } from '../utils/evidenceFlow';
+import { Commitment, LocalAttachment, UserProfile } from '../types/sgr';
 import { COLORS, RADII, SHADOWS, SPACING } from '../theme/theme';
 import { formatFileSize } from '../utils/formatters';
 import { InstitutionalHeader } from '../components/InstitutionalHeader';
@@ -35,77 +36,147 @@ interface SubmitEvidenceRouteParams {
   commitment?: Commitment;
 }
 
-interface EvidenceFormErrors {
-  commitment?: string;
-  progressAmount?: string;
-  description?: string;
-  attachment?: string;
-}
-
 export const SubmitEvidenceScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute();
   const routeCommitment = (route.params as SubmitEvidenceRouteParams | undefined)?.commitment;
   const isStandaloneTab = !routeCommitment;
 
-  const { user, pendingReviewCount, setPendingReviewCount } = useAuth();
-
-  const [availableCommitments, setAvailableCommitments] = useState<Commitment[]>(
-    routeCommitment ? [routeCommitment] : [],
-  );
-  const [selectedCommitment, setSelectedCommitment] = useState<Commitment | null>(
-    routeCommitment ?? null,
-  );
-  const [loadingCommitments, setLoadingCommitments] = useState(isStandaloneTab);
+  const { user } = useAuth();
+  const [availableCommitments, setAvailableCommitments] = useState<Commitment[]>([]);
+  const [selectedId, setSelectedId] = useState(routeCommitment?.id);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [pickerModalVisible, setPickerModalVisible] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const routeId = routeCommitment?.id;
+  const refresh = () => setRevision(value => value + 1);
 
-  const [progressAmountText, setProgressAmountText] = useState('');
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+    const request = routeId
+      ? commitmentsService.getCommitmentDetail(routeId).then(item => [item])
+      : commitmentsService.listCommitments();
+    request.then(list => {
+      if (!active) return;
+      const editable = list.filter(item => evidenceStage(item).mode !== 'locked');
+      setAvailableCommitments(editable);
+      setSelectedId(current => editable.find(item => item.id === current)?.id ?? editable[0]?.id);
+      if (routeId && !editable.length && list[0]) setLoadError(evidenceStage(list[0]).hint);
+    }).catch(error => {
+      if (active) setLoadError(parseApiError(error).message);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [routeId, revision]));
+
+  const selectedCommitment = availableCommitments.find(item => item.id === selectedId);
+  return (
+    <View style={styles.container}>
+      <InstitutionalHeader
+        title="Evidencia del compromiso"
+        subtitle={selectedCommitment?.code ?? 'Trabajo en terreno'}
+        showBack={!isStandaloneTab}
+        onBackPress={() => navigation.goBack()}
+      />
+      {loading ? <LoadingState message="Consultando el folio…" /> : loadError || !selectedCommitment || !user ? (
+        <View style={styles.emptyWrap}>
+          <EmptyState iconName="folder-open-outline" title="Sin folios disponibles"
+            description={loadError || 'Revisa tus compromisos. Solo puedes adjuntar archivos después de aprobar el ingreso y antes de enviar el cierre a revisión.'}
+            actionLabel="Actualizar" onActionPress={refresh} />
+        </View>
+      ) : (
+        <EvidenceForm key={selectedCommitment.id} commitment={selectedCommitment} user={user}
+          change={isStandaloneTab && availableCommitments.length > 1 ? () => setPickerModalVisible(true) : undefined}
+          onDone={() => {
+            if (!navigation.isFocused()) return;
+            if (isStandaloneTab) refresh();
+            else navigation.goBack();
+          }}
+        />
+      )}
+      {/* Modal selector de compromiso (modo pestaña directa) */}
+      <Modal
+        visible={pickerModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPickerModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Seleccionar Compromiso</Text>
+              <TouchableOpacity
+                onPress={() => setPickerModalVisible(false)}
+                style={styles.modalCloseBtn}
+              >
+                <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <FlatList
+              data={availableCommitments}
+              keyExtractor={(item) => item.id}
+              ItemSeparatorComponent={() => <View style={styles.modalSeparator} />}
+              renderItem={({ item }) => {
+                const isSelected = selectedCommitment?.id === item.id;
+                return (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSelectedId(item.id);
+                      setPickerModalVisible(false);
+                    }}
+                    activeOpacity={0.8}
+                    style={[
+                      styles.modalOption,
+                      isSelected && styles.modalOptionSelected,
+                    ]}
+                  >
+                    <View style={styles.modalOptionTop}>
+                      <Text style={styles.modalOptionCode}>{item.code}</Text>
+                      <StatusBadge status={item.status} compact />
+                    </View>
+                    <Text style={styles.modalOptionTitle} numberOfLines={2}>
+                      {item.title}
+                    </Text>
+                    <Text style={styles.modalOptionMeta}>
+                      Avance actual: {item.currentProgress} / {item.targetGoal}{' '}
+                      {item.unitLabel}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }}
+            />
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+};
+
+interface FormProps {
+  commitment: Commitment;
+  user: UserProfile;
+  change?: () => void;
+  onDone: () => void;
+}
+
+function EvidenceForm({ commitment, user, change, onDone }: FormProps) {
+  const stage = evidenceStage(commitment);
+  const [closing, setClosing] = useState(false);
   const [description, setDescription] = useState('');
   const [attachment, setAttachment] = useState<LocalAttachment | null>(null);
-  const [errors, setErrors] = useState<EvidenceFormErrors>({});
-  const [serverError, setServerError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<{ attachment?: string }>({});
+  const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (routeCommitment) {
-      setSelectedCommitment(routeCommitment);
-      setAvailableCommitments([routeCommitment]);
-      setLoadingCommitments(false);
-    }
-  }, [routeCommitment]);
-
-  const loadSelectableCommitments = useCallback(async () => {
-    if (!isStandaloneTab) return;
-    try {
-      setLoadingCommitments((prev) => prev && availableCommitments.length === 0);
-      const list = await commitmentsService.listCommitments();
-      const editable = list.filter(
-        (item) => item.status !== 'CUMPLIDO' && item.status !== 'APROBADO',
-      );
-      const finalOptions = editable.length > 0 ? editable : list;
-      setAvailableCommitments(finalOptions);
-      setSelectedCommitment((current) => {
-        if (current) {
-          const updatedMatch = finalOptions.find((c) => c.id === current.id);
-          if (updatedMatch) return updatedMatch;
-        }
-        return finalOptions[0] ?? null;
-      });
-    } catch (error) {
-      const parsed = parseApiError(error);
-      setServerError(parsed.message);
-    } finally {
-      setLoadingCommitments(false);
-    }
-  }, [isStandaloneTab, availableCommitments.length]);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (isStandaloneTab) {
-        loadSelectableCommitments();
-      }
-    }, [isStandaloneTab, loadSelectableCommitments]),
-  );
+  const sending = useRef(false);
+  const action = evidenceAction(commitment, closing, attachment?.kind);
+  const backup = stage.mode === 'backup' || attachment?.kind === 'pdf';
+  const title = closing ? 'Solicitar cierre' : backup ? 'Guardar respaldo' : 'Guardar avance';
+  const ready = Boolean(action && attachment && !errors.attachment && description.trim().length >= 4);
 
   const validateAndSetAttachment = async (candidate: {
     uri: string;
@@ -203,15 +274,6 @@ export const SubmitEvidenceScreen: React.FC = () => {
 
   const handlePickFromGallery = async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert(
-          'Permiso de galería requerido',
-          'Habilita el acceso a tus fotografías para adjuntar respaldos desde la galería.',
-        );
-        return;
-      }
-
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         quality: 0.85,
@@ -264,708 +326,151 @@ export const SubmitEvidenceScreen: React.FC = () => {
     }
   };
 
-  const validateForm = (): boolean => {
-    const nextErrors: EvidenceFormErrors = {};
-    const parsedNumber = Number(progressAmountText.replace(',', '.'));
-
-    if (!selectedCommitment) {
-      nextErrors.commitment = 'Selecciona un compromiso para asociar esta evidencia.';
-    }
-
-    if (!progressAmountText.trim()) {
-      nextErrors.progressAmount = 'Ingresa la cantidad de avance logrado.';
-    } else if (Number.isNaN(parsedNumber) || parsedNumber <= 0) {
-      nextErrors.progressAmount = 'Debe ser un valor numérico positivo mayor a 0.';
-    }
-
-    if (!description.trim()) {
-      nextErrors.description = 'Describe brevemente la actividad o respaldo realizado.';
-    } else if (description.trim().length < 10) {
-      nextErrors.description = 'Ingresa al menos 10 caracteres de detalle.';
-    }
-
-    if (!attachment) {
-      nextErrors.attachment = 'Debes tomar una foto o adjuntar una imagen (JPG/PNG) o PDF.';
-    }
-
-    setErrors(nextErrors);
-    return Object.keys(nextErrors).length === 0;
-  };
-
-  const resetForm = () => {
-    setProgressAmountText('');
-    setDescription('');
-    setAttachment(null);
-    setErrors({});
-    setServerError(null);
-  };
-
-  const handleSubmit = async () => {
-    setServerError(null);
-    if (!validateForm() || !attachment || !user || !selectedCommitment) return;
-
-    const progressAmount = Number(progressAmountText.replace(',', '.'));
+  const submit = async () => {
+    if (!action || !ready || !attachment || sending.current) return;
+    sending.current = true;
     setSubmitting(true);
-
+    setServerError('');
     try {
-      const updatedCommitment = await commitmentsService.submitEvidence(
-        {
-          commitmentId: selectedCommitment.id,
-          progressAmount,
-          description: description.trim(),
-          attachment,
-        },
-        user,
-      );
-
-      setPendingReviewCount(pendingReviewCount + 1);
-
-      if (isStandaloneTab) {
-        resetForm();
-        await loadSelectableCommitments();
-        Alert.alert(
-          'Evidencia enviada a revisión',
-          `Tu avance (+${progressAmount} ${selectedCommitment.unitLabel}) fue registrado en ${selectedCommitment.code}. El compromiso quedó en estado "En revisión".`,
-          [
-            { text: 'Subir otra', style: 'cancel' },
-            {
-              text: 'Ir a Compromisos',
-              onPress: () => navigation.navigate('CommitmentsTab'),
-            },
-          ],
-        );
-      } else {
-        Alert.alert(
-          'Evidencia enviada a revisión',
-          `Tu avance (+${progressAmount} ${selectedCommitment.unitLabel}) fue registrado correctamente. El estado del compromiso se actualizó a "En revisión".`,
-          [
-            {
-              text: 'Ver compromiso',
-              onPress: () =>
-                navigation.navigate('CommitmentDetail', {
-                  commitmentId: updatedCommitment.id,
-                  initialCommitment: updatedCommitment,
-                }),
-            },
-          ],
-        );
-      }
+      const result = await commitmentsService.submitEvidence({
+        commitmentId: commitment.id, action, description, attachment,
+      }, user);
+      const receipt = evidenceReceipt(action, result);
+      Alert.alert(receipt.title, result.code + ' · ' + result.currentProgress + ' ' + result.unitLabel +
+        '\n\n' + receipt.detail, [{ text: 'Entendido', onPress: onDone }], { cancelable: false });
     } catch (error) {
       const parsed = parseApiError(error);
-      setServerError(parsed.message);
-    } finally {
+      setServerError(parsed.code === 'NETWORK'
+        ? 'No se pudo confirmar el envío. Consulta el historial antes de reintentar.'
+        : parsed.message);
+      sending.current = false;
       setSubmitting(false);
     }
   };
 
+  const send = () => {
+    if (!closing) return void submit();
+    Alert.alert('¿Solicitar cierre?', commitment.code + '\nEl verificador recibirá la foto y tu descripción. Mientras revisa el cierre no podrás agregar más evidencias.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Solicitar cierre', onPress: submit },
+    ]);
+  };
+
+  const sources = [
+    { title: 'Cámara', icon: 'camera-outline', pick: handleTakePhoto },
+    { title: 'Galería', icon: 'images-outline', pick: handlePickFromGallery },
+    { title: 'PDF', icon: 'document-text-outline', pick: handlePickPdf },
+  ] as const;
+
   return (
-    <View style={styles.container}>
-      <InstitutionalHeader
-        title="Subir Evidencia"
-        subtitle={
-          selectedCommitment
-            ? `${selectedCommitment.code} • Captura fotográfica y respaldo`
-            : 'Registro en terreno SGR'
-        }
-        showBack={!isStandaloneTab}
-        onBackPress={() => navigation.goBack()}
-      />
-
-      {loadingCommitments && !selectedCommitment ? (
-        <LoadingState message="Cargando compromisos disponibles..." />
-      ) : !selectedCommitment && availableCommitments.length === 0 ? (
-        <View style={styles.emptyWrap}>
-          <EmptyState
-            iconName="camera-outline"
-            title="Sin compromisos activos"
-            description="No tienes compromisos pendientes para subir evidencias en este momento."
-            actionLabel="Actualizar"
-            onActionPress={loadSelectableCommitments}
-          />
-        </View>
-      ) : (
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-          >
-            {/* Selector / contexto del compromiso */}
-            <TouchableOpacity
-              disabled={!isStandaloneTab || submitting}
-              onPress={() => setPickerModalVisible(true)}
-              activeOpacity={0.82}
-              style={[styles.contextCard, SHADOWS.subtle]}
-            >
-              <View style={styles.contextTopRow}>
-                <Text style={styles.contextLabel}>
-                  {isStandaloneTab ? 'Compromiso a reportar' : 'Compromiso seleccionado'}
-                </Text>
-                {isStandaloneTab ? (
-                  <View style={styles.changePill}>
-                    <Text style={styles.changePillText}>Cambiar</Text>
-                    <Ionicons name="chevron-down" size={14} color={COLORS.burgundy} />
-                  </View>
-                ) : null}
-              </View>
-
-              {selectedCommitment ? (
-                <>
-                  <Text style={styles.contextTitle}>{selectedCommitment.title}</Text>
-                  <View style={styles.contextMetaRow}>
-                    <Text style={styles.contextMeta}>
-                      {selectedCommitment.code} • Avance:{' '}
-                      {selectedCommitment.currentProgress} / {selectedCommitment.targetGoal}{' '}
-                      {selectedCommitment.unitLabel}
-                    </Text>
-                    <StatusBadge status={selectedCommitment.status} compact />
-                  </View>
-                </>
-              ) : (
-                <Text style={styles.contextPlaceholder}>
-                  Toca aquí para elegir un compromiso...
-                </Text>
-              )}
-            </TouchableOpacity>
-            {errors.commitment ? (
-              <Text style={styles.fieldError}>{errors.commitment}</Text>
-            ) : null}
-
-            {serverError ? (
-              <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle" size={18} color={COLORS.dangerText} />
-                <Text style={styles.errorBannerText}>{serverError}</Text>
-              </View>
-            ) : null}
-
-            {/* Bloque destacado de captura y subida de evidencia */}
-            <View style={[styles.formCard, SHADOWS.card]}>
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Foto o documento de evidencia *</Text>
-                <Text style={styles.helperText}>
-                  Toma una foto en terreno, sube desde tu galería (JPG/PNG) o adjunta un PDF (máx.{' '}
-                  {UPLOAD_LIMITS.maxFileSizeLabel}).
-                </Text>
-
-                {/* Botón principal destacado: Tomar foto con cámara */}
-                <TouchableOpacity
-                  onPress={handleTakePhoto}
-                  disabled={submitting}
-                  activeOpacity={0.85}
-                  style={styles.cameraPrimaryBtn}
-                >
-                  <View style={styles.cameraPrimaryIcon}>
-                    <Ionicons name="camera" size={24} color={COLORS.textInverse} />
-                  </View>
-                  <View style={styles.cameraPrimaryTextWrap}>
-                    <Text style={styles.cameraPrimaryTitle}>Tomar foto con cámara</Text>
-                    <Text style={styles.cameraPrimarySub}>
-                      Captura directa del respaldo en terreno
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={20} color={COLORS.burgundy} />
-                </TouchableOpacity>
-
-                {/* Opciones secundarias: Galería y PDF */}
-                <View style={styles.pickerGrid}>
-                  <TouchableOpacity
-                    onPress={handlePickFromGallery}
-                    disabled={submitting}
-                    activeOpacity={0.82}
-                    style={styles.pickerOption}
-                  >
-                    <View style={styles.pickerIconCircle}>
-                      <Ionicons name="images-outline" size={22} color={COLORS.burgundy} />
-                    </View>
-                    <Text style={styles.pickerOptionTitle}>Subir desde galería</Text>
-                    <Text style={styles.pickerOptionSub}>Foto JPG / PNG</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    onPress={handlePickPdf}
-                    disabled={submitting}
-                    activeOpacity={0.82}
-                    style={styles.pickerOption}
-                  >
-                    <View style={styles.pickerIconCircle}>
-                      <Ionicons
-                        name="document-attach-outline"
-                        size={22}
-                        color={COLORS.burgundy}
-                      />
-                    </View>
-                    <Text style={styles.pickerOptionTitle}>Adjuntar PDF</Text>
-                    <Text style={styles.pickerOptionSub}>Acta o informe</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {errors.attachment ? (
-                  <Text style={styles.fieldError}>{errors.attachment}</Text>
-                ) : null}
-
-                {/* Vista previa del archivo seleccionado */}
-                {attachment ? (
-                  <View style={styles.previewCard}>
-                    {attachment.kind === 'image' ? (
-                      <Image
-                        source={{ uri: attachment.uri }}
-                        style={styles.previewImage}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <View style={styles.pdfPreviewBanner}>
-                        <Ionicons
-                          name="document-text"
-                          size={36}
-                          color={COLORS.dangerSolid}
-                        />
-                        <Text style={styles.pdfPreviewBadge}>PDF LISTO PARA ENVIAR</Text>
-                      </View>
-                    )}
-
-                    <View style={styles.previewMetaRow}>
-                      <View style={styles.previewMetaText}>
-                        <Text style={styles.previewFileName} numberOfLines={1}>
-                          {attachment.name}
-                        </Text>
-                        <Text style={styles.previewFileSize}>
-                          {attachment.kind === 'pdf' ? 'Documento PDF' : 'Fotografía'} •{' '}
-                          {formatFileSize(attachment.size)}
-                        </Text>
-                      </View>
-                      <TouchableOpacity
-                        onPress={() => setAttachment(null)}
-                        disabled={submitting}
-                        style={styles.removeBtn}
-                        accessibilityLabel="Quitar archivo adjunto"
-                      >
-                        <Ionicons name="trash-outline" size={18} color={COLORS.dangerText} />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ) : null}
-              </View>
-
-              <View style={styles.divider} />
-
-              {/* Cantidad de avance */}
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>
-                  Cantidad de avance logrado ({selectedCommitment?.unitLabel || 'unidades'}) *
-                </Text>
-                <View
-                  style={[
-                    styles.inputRow,
-                    errors.progressAmount ? styles.inputRowError : null,
-                  ]}
-                >
-                  <Ionicons name="trending-up" size={18} color={COLORS.burgundy} />
-                  <TextInput
-                    value={progressAmountText}
-                    onChangeText={(text) => {
-                      setProgressAmountText(text.replace(/[^0-9.,]/g, ''));
-                      if (errors.progressAmount) {
-                        setErrors((prev) => ({ ...prev, progressAmount: undefined }));
-                      }
-                    }}
-                    placeholder={`Ej: 5 ${selectedCommitment?.unitLabel || 'unidades'}`}
-                    placeholderTextColor={COLORS.textMuted}
-                    keyboardType="decimal-pad"
-                    style={styles.input}
-                    editable={!submitting}
-                  />
-                </View>
-                {errors.progressAmount ? (
-                  <Text style={styles.fieldError}>{errors.progressAmount}</Text>
-                ) : null}
-              </View>
-
-              {/* Descripción / comentario */}
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Descripción / comentario de la actividad *</Text>
-                <View
-                  style={[
-                    styles.textareaWrap,
-                    errors.description ? styles.inputRowError : null,
-                  ]}
-                >
-                  <TextInput
-                    value={description}
-                    onChangeText={(text) => {
-                      setDescription(text);
-                      if (errors.description) {
-                        setErrors((prev) => ({ ...prev, description: undefined }));
-                      }
-                    }}
-                    placeholder="Detalla el trabajo ejecutado en terreno, sector intervenido y observaciones relevantes..."
-                    placeholderTextColor={COLORS.textMuted}
-                    multiline
-                    numberOfLines={4}
-                    textAlignVertical="top"
-                    style={styles.textarea}
-                    editable={!submitting}
-                  />
-                </View>
-                {errors.description ? (
-                  <Text style={styles.fieldError}>{errors.description}</Text>
-                ) : null}
-              </View>
-            </View>
-
-            <PrimaryGradientButton
-              title={submitting ? 'Subiendo evidencia...' : 'Enviar Evidencia a Revisión'}
-              onPress={handleSubmit}
-              loading={submitting}
-              iconName="send-outline"
-            />
-          </ScrollView>
-        </KeyboardAvoidingView>
-      )}
-
-      {/* Modal selector de compromiso (modo pestaña directa) */}
-      <Modal
-        visible={pickerModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPickerModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Seleccionar Compromiso</Text>
-              <TouchableOpacity
-                onPress={() => setPickerModalVisible(false)}
-                style={styles.modalCloseBtn}
-              >
-                <Ionicons name="close" size={20} color={COLORS.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <FlatList
-              data={availableCommitments}
-              keyExtractor={(item) => item.id}
-              ItemSeparatorComponent={() => <View style={styles.modalSeparator} />}
-              renderItem={({ item }) => {
-                const isSelected = selectedCommitment?.id === item.id;
-                return (
-                  <TouchableOpacity
-                    onPress={() => {
-                      setSelectedCommitment(item);
-                      setErrors((prev) => ({ ...prev, commitment: undefined }));
-                      setPickerModalVisible(false);
-                    }}
-                    activeOpacity={0.8}
-                    style={[
-                      styles.modalOption,
-                      isSelected && styles.modalOptionSelected,
-                    ]}
-                  >
-                    <View style={styles.modalOptionTop}>
-                      <Text style={styles.modalOptionCode}>{item.code}</Text>
-                      <StatusBadge status={item.status} compact />
-                    </View>
-                    <Text style={styles.modalOptionTitle} numberOfLines={2}>
-                      {item.title}
-                    </Text>
-                    <Text style={styles.modalOptionMeta}>
-                      Avance actual: {item.currentProgress} / {item.targetGoal}{' '}
-                      {item.unitLabel}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              }}
-            />
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={[styles.card, SHADOWS.subtle]}>
+          <View style={styles.row}>
+            <Text style={styles.stage}>{commitment.tubeStatus} · {commitment.currentProgress} {commitment.unitLabel}</Text>
+            {change && <TouchableOpacity disabled={submitting} onPress={change}>
+              <Text style={styles.link}>Cambiar folio</Text>
+            </TouchableOpacity>}
           </View>
+          <Text style={styles.title}>{commitment.title}</Text>
+          <Text style={styles.hint}>{commitment.delegationName}</Text>
         </View>
-      </Modal>
-    </View>
+        <View style={[styles.card, SHADOWS.subtle]}>
+          {stage.mode === 'work' && (
+            <View style={styles.tabs}>
+              {[false, true].map(close => (
+                <TouchableOpacity key={String(close)} accessibilityRole="tab"
+                  accessibilityState={{ selected: closing === close }}
+                  disabled={submitting} style={[styles.tab, closing === close && styles.active]}
+                  onPress={() => {
+                    if (close && attachment?.kind === 'pdf') {
+                      Alert.alert('Se necesita una fotografía', 'Quita el PDF o guárdalo como respaldo antes de solicitar el cierre.');
+                      return;
+                    }
+                    setClosing(close);
+                    setServerError('');
+                  }}>
+                  <Text style={closing === close ? styles.link : styles.label}>
+                    {close ? 'Solicitar cierre' : 'Registrar avance'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+          <Text style={styles.hint}>{closing
+            ? 'Se enviará a revisión. El compromiso se completa cuando el verificador aprueba el cierre.'
+            : backup ? 'El respaldo quedará en el historial sin cambiar la etapa.'
+            : 'La foto quedará en el historial y el folio seguirá en proceso.'}</Text>
+          <View style={styles.row}>
+            <Text style={[styles.label, styles.flex]}>{closing ? '¿Cómo se resolvió el compromiso?' :
+              backup ? '¿Qué documento o foto adjuntas?' : '¿Qué gestión realizaste?'}</Text>
+            <Text style={styles.hint}>{description.length} / 300</Text>
+          </View>
+          <TextInput style={styles.input} editable={!submitting} multiline maxLength={300} value={description}
+            placeholder={closing ? 'Describe el resultado final.' : 'Describe lo realizado en terreno.'}
+            placeholderTextColor={COLORS.textMuted} onChangeText={setDescription} />
+          <Text style={styles.label}>{backup ? 'Respaldo' : 'Fotografía obligatoria'}</Text>
+          {attachment ? (
+            <View style={styles.row}>
+              {attachment.kind === 'image' ?
+                <Image source={{uri: attachment.uri}} style={styles.preview} resizeMode="cover" /> :
+                <Ionicons name="document-text-outline" size={32} color={COLORS.burgundy} />}
+              <View style={styles.flex}>
+                <Text numberOfLines={1} style={styles.label}>{attachment.name}</Text>
+                <Text style={styles.hint}>{formatFileSize(attachment.size)}</Text>
+              </View>
+              <TouchableOpacity disabled={submitting} onPress={() => {
+                setAttachment(null);
+                setServerError('');
+              }}><Text style={styles.link}>Quitar</Text></TouchableOpacity>
+            </View>
+          ) : (
+            <>
+              <View style={styles.row}>
+                {sources.filter(source => !closing || source.title !== 'PDF').map(source => (
+                  <TouchableOpacity disabled={submitting} style={styles.source} key={source.title} onPress={source.pick}>
+                    <Ionicons name={source.icon} size={22} color={COLORS.burgundy} />
+                    <Text style={styles.link}>{source.title}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={styles.hint}>JPG o PNG · Máx. 10 MB{!closing && ' · PDF solo como respaldo'}</Text>
+            </>
+          )}
+          {description.length > 0 && description.trim().length < 4 && (
+            <Text style={styles.error}>Escribe al menos 4 caracteres.</Text>
+          )}
+          {errors.attachment && <Text style={styles.error}>{errors.attachment}</Text>}
+          {serverError ? <Text accessibilityRole="alert" style={styles.error}>{serverError}</Text> : null}
+          <PrimaryGradientButton title={title} disabled={!ready} onPress={send} loading={submitting}
+            iconName={closing ? 'send-outline' : 'checkmark-circle-outline'} />
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  flex: {
-    flex: 1,
-  },
-  emptyWrap: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: SPACING.lg,
-  },
-  scrollContent: {
-    padding: SPACING.lg,
-    gap: 14,
-    paddingBottom: 40,
-  },
-  contextCard: {
-    backgroundColor: '#FDF2F5',
-    borderRadius: RADII.card,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#F4CFD9',
-    gap: 6,
-  },
-  contextTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  contextLabel: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: COLORS.burgundy,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  changePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADII.pill,
-    borderWidth: 1,
-    borderColor: '#F4CFD9',
-  },
-  changePillText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: COLORS.burgundy,
-  },
-  contextTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  contextMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  contextMeta: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  contextPlaceholder: {
-    fontSize: 14,
-    color: COLORS.textMuted,
-    fontStyle: 'italic',
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: COLORS.dangerBg,
-    borderRadius: RADII.md,
-    padding: 12,
-  },
-  errorBannerText: {
-    flex: 1,
-    color: COLORS.dangerText,
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  formCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.card,
-    padding: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    gap: 16,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.borderLight,
-  },
-  fieldGroup: {
-    gap: 6,
-  },
-  label: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  helperText: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    lineHeight: 17,
-  },
-  cameraPrimaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#FDF2F5',
-    borderWidth: 1.5,
-    borderColor: '#E8B4C3',
-    borderRadius: RADII.md,
-    padding: 14,
-    marginTop: 4,
-  },
-  cameraPrimaryIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    backgroundColor: COLORS.burgundy,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cameraPrimaryTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  cameraPrimaryTitle: {
-    fontSize: 14.5,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  cameraPrimarySub: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-  },
-  pickerGrid: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-  },
-  pickerOption: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.background,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-    gap: 4,
-  },
-  pickerIconCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#FDF2F5',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  pickerOptionTitle: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    textAlign: 'center',
-  },
-  pickerOptionSub: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-  },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.background,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    minHeight: 48,
-  },
-  inputRowError: {
-    borderColor: COLORS.dangerSolid,
-    backgroundColor: '#FFF5F5',
-  },
-  input: {
-    flex: 1,
-    fontSize: 15,
-    color: COLORS.textPrimary,
-    fontWeight: '600',
-    paddingVertical: 10,
-  },
-  textareaWrap: {
-    backgroundColor: COLORS.background,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    minHeight: 110,
-  },
-  textarea: {
-    fontSize: 14,
-    color: COLORS.textPrimary,
-    lineHeight: 20,
-    minHeight: 90,
-  },
-  fieldError: {
-    fontSize: 12,
-    color: COLORS.dangerText,
-    fontWeight: '600',
-  },
-  previewCard: {
-    marginTop: 8,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    overflow: 'hidden',
-    backgroundColor: COLORS.background,
-  },
-  previewImage: {
-    width: '100%',
-    height: 200,
-    backgroundColor: '#E5E7EB',
-  },
-  pdfPreviewBanner: {
-    height: 120,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FEF2F2',
-    gap: 8,
-  },
-  pdfPreviewBadge: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    color: COLORS.dangerText,
-    letterSpacing: 0.6,
-  },
-  previewMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 12,
-    gap: 10,
-    backgroundColor: COLORS.surface,
-  },
-  previewMetaText: {
-    flex: 1,
-    gap: 2,
-  },
-  previewFileName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  previewFileSize: {
-    fontSize: 11.5,
-    color: COLORS.textMuted,
-  },
-  removeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.dangerBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  flex: { flex: 1 },
+  emptyWrap: { flex: 1, padding: SPACING.xl, justifyContent: 'center' },
+  content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 48 },
+  card: { padding: SPACING.lg, gap: 10, backgroundColor: COLORS.surface, borderRadius: RADII.card },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'space-between' },
+  title: { fontSize: 18, fontWeight: '700', color: COLORS.textPrimary },
+  stage: { fontSize: 14, color: COLORS.progressText, fontWeight: '700', flexShrink: 1 },
+  hint: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
+  label: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
+  link: { fontSize: 14, fontWeight: '700', color: COLORS.burgundy },
+  tabs: { flexDirection: 'row', borderRadius: RADII.md, backgroundColor: COLORS.surfaceMuted, padding: 4 },
+  tab: { flex: 1, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', borderRadius: RADII.sm },
+  active: { backgroundColor: COLORS.surface, ...SHADOWS.subtle },
+  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADII.sm, padding: 12,
+    minHeight: 80, fontSize: 15, color: COLORS.textPrimary, textAlignVertical: 'top' },
+  source: { flex: 1, gap: 4, alignItems: 'center', borderRadius: RADII.sm, borderWidth: 1,
+    borderColor: COLORS.border, paddingVertical: 10 },
+  preview: { width: 88, height: 74, borderRadius: RADII.sm },
+  error: { color: COLORS.dangerText, fontSize: 14 },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',

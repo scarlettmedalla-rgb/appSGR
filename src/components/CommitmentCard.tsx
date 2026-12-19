@@ -1,3 +1,4 @@
+import { evidenceStage } from '../utils/evidenceFlow';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,10 +19,8 @@ export const CommitmentCard: React.FC<CommitmentCardProps> = ({
   onPress,
   onUploadPress,
 }) => {
-  const canUpload =
-    Boolean(onUploadPress) &&
-    commitment.status !== 'CUMPLIDO' &&
-    commitment.status !== 'APROBADO';
+  const stage = evidenceStage(commitment);
+  const canUpload = Boolean(onUploadPress) && stage.mode !== 'locked';
 
   return (
     <TouchableOpacity
@@ -65,7 +64,7 @@ export const CommitmentCard: React.FC<CommitmentCardProps> = ({
               accessibilityRole="button"
             >
               <Ionicons name="camera-outline" size={14} color={COLORS.textInverse} />
-              <Text style={styles.uploadPillText}>Subir evidencia</Text>
+              <Text style={styles.uploadPillText}>{stage.mode === 'backup' ? 'Adjuntar respaldo' : 'Subir evidencia'}</Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.arrowRow}>

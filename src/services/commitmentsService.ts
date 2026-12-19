@@ -133,6 +133,10 @@ function normalizeCommitment(raw: RawRecord): Commitment {
     targetGoal: Math.max(1, Number(raw.target_goal ?? raw.meta ?? raw.objetivo ?? 100)),
     unitLabel: String(raw.unit_label ?? raw.unidad ?? 'unidades'),
     status: normalizeStatus(raw.status ?? raw.estado),
+    tubeStatus: String(raw.tube_status ?? ''),
+    validationStatus: String(raw.validation_status ?? ''),
+    intakeBlockReason: String(raw.intake_block_reason ?? ''),
+    awaitingReview: raw.awaiting_review === true,
     updatedAt: String(raw.updated_at ?? raw.fecha_actualizacion ?? new Date().toISOString()),
     history: Array.isArray(rawHistory)
       ? rawHistory.map((item, index) => normalizeHistoryItem(item, index))
@@ -261,10 +265,8 @@ export const commitmentsService = {
 
     try {
       const formData = new FormData();
-      formData.append('avance', String(payload.progressAmount));
-      formData.append('cantidad', String(payload.progressAmount));
+      formData.append('accion', payload.action);
       formData.append('descripcion', payload.description.trim());
-      formData.append('comentario', payload.description.trim());
       formData.append('archivo', {
         uri: payload.attachment.uri,
         name: payload.attachment.name,
@@ -290,7 +292,7 @@ export const commitmentsService = {
         return normalizeCommitment(data);
       }
 
-      // Refrescar detalle para asegurar estado "En revisión" actualizado
+      // Si el servidor omitió el folio, comprueba el estado antes de confirmar.
       return await this.getCommitmentDetail(payload.commitmentId);
     } catch (error) {
       throw parseApiError(error);

@@ -183,6 +183,7 @@ export function parseApiError(error: unknown): ApiErrorInfo {
         code: 'VALIDATION',
         message:
           detailMessage ||
+          fieldErrors?.archivo || fieldErrors?.accion || fieldErrors?.descripcion ||
           'Algunos datos ingresados no son válidos. Revisa los campos marcados.',
         fieldErrors,
       };

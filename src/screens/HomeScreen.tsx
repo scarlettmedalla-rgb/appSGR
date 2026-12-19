@@ -220,7 +220,7 @@ export const HomeScreen: React.FC = () => {
 
           {/* Bloque tipográfico editorial: limpio, sin íconos innecesarios ni cajas recargadas */}
           <View style={styles.welcomeBlock}>
-            <Text style={styles.welcomeEyebrow}>{greetingMeta.welcomePhrase}</Text>
+            <Text style={styles.welcomeEyebrow}>{greetingMeta.timeGreeting}</Text>
             <Text style={styles.userName} numberOfLines={1}>
               {displayName}
             </Text>
@@ -236,7 +236,7 @@ export const HomeScreen: React.FC = () => {
               </Text>
               <View style={styles.roleChip}>
                 <Text style={styles.roleChipText}>
-                  {isCoordinator ? 'Coordinador' : 'Funcionario'}
+                  {user?.roleLabel || (isCoordinator ? 'Coordinador' : 'Funcionario')}
                 </Text>
               </View>
             </View>
@@ -262,7 +262,7 @@ export const HomeScreen: React.FC = () => {
             <View style={styles.progressNumberRow}>
               <View style={styles.percentHeadline}>
                 <Text style={styles.percentBig}>{stats.avgPercent}%</Text>
-                <Text style={styles.percentCaption}>de avance acumulado</Text>
+                <Text style={styles.percentCaption}>avance medio</Text>
               </View>
               <Text style={styles.completedFraction}>
                 {stats.completed}/{stats.total} cumplidos
@@ -276,7 +276,7 @@ export const HomeScreen: React.FC = () => {
                 end={{ x: 1, y: 0 }}
                 style={[
                   styles.globalBarFill,
-                  { width: `${Math.max(stats.avgPercent, stats.avgPercent > 0 ? 5 : 0)}%` },
+                  { width: `${stats.avgPercent}%` },
                 ]}
               />
             </View>
@@ -349,7 +349,7 @@ export const HomeScreen: React.FC = () => {
               <View style={styles.noticeTextWrap}>
                 <Text style={styles.noticeTitle}>
                   {notifications.length === 1
-                    ? '1 compromiso requiere subir evidencia'
+                    ? '1 aviso de evidencia pendiente'
                     : `${notifications.length} avisos de evidencia pendientes`}
                 </Text>
                 <Text style={styles.noticeSub} numberOfLines={1}>
@@ -424,7 +424,7 @@ export const HomeScreen: React.FC = () => {
             <View style={styles.sectionTitleBlock}>
               <Text style={styles.sectionTitle}>Compromisos a fecha límite</Text>
               <Text style={styles.sectionSubtitle}>
-                Toca uno para ver el detalle y subir tu evidencia
+                Abre un folio para ver el siguiente paso.
               </Text>
             </View>
             <TouchableOpacity
@@ -521,7 +521,7 @@ export const HomeScreen: React.FC = () => {
 
                         <View style={styles.deadlineActionLink}>
                           <Text style={styles.deadlineActionText}>
-                            Ver y subir evidencia
+                            Ver folio
                           </Text>
                           <Ionicons
                             name="chevron-forward"
@@ -630,6 +630,7 @@ const styles = StyleSheet.create({
     lineHeight: 31,
   },
   delegationRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -697,6 +698,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   progressNumberRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
@@ -751,6 +753,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   statLabel: {
+    textAlign: 'center',
     fontSize: 10.5,
     fontFamily: FONTS.uiMedium,
     color: COLORS.textMuted,

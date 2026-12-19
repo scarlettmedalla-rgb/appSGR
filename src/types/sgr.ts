@@ -57,6 +57,10 @@ export interface Commitment {
   responsibleId: string;
   responsibleName: string;
   dueDate: string;
+  tubeStatus?: string;
+  validationStatus?: string;
+  intakeBlockReason?: string;
+  awaitingReview?: boolean;
   currentProgress: number;
   targetGoal: number;
   unitLabel: string;
@@ -75,7 +79,7 @@ export interface LocalAttachment {
 
 export interface EvidenceSubmissionPayload {
   commitmentId: string;
-  progressAmount: number;
+  action: 'adjuntar' | 'avance' | 'solicitar_cierre';
   description: string;
   attachment: LocalAttachment;
 }

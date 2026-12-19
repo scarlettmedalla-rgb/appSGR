@@ -2,12 +2,12 @@
  * Configuración centralizada de conexión al backend Django REST desplegado en AWS.
  *
  * Para ajustar rápidamente los nombres exactos de rutas del backend Django:
- * 1. Cambia `EXPO_PUBLIC_API_URL` en `.env` si cambia la IP/dominio o se agrega HTTPS.
+ * 1. Cambia `EXPO_PUBLIC_API_URL` en `.env` si cambia la IP/dominio.
  * 2. Ajusta las rutas relativas en `API_ENDPOINTS` según `urls.py` de Django.
  */
 
 const rawBaseUrl =
-  process.env.EXPO_PUBLIC_API_URL?.trim() || 'http://98.95.123.158';
+  process.env.EXPO_PUBLIC_API_URL?.trim() || 'https://98.95.123.158';
 
 export const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 

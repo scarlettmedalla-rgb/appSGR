@@ -1,3 +1,4 @@
+import { evidenceAction } from '../utils/evidenceFlow';
 import {
   AuthSession,
   Commitment,
@@ -52,6 +53,7 @@ let demoCommitments: Commitment[] = [
     dueDate: '2026-12-20',
     currentProgress: 45,
     targetGoal: 80,
+    tubeStatus: 'En proceso',
     unitLabel: 'luminarias',
     status: 'EN_PROGRESO',
     updatedAt: '2026-12-04T16:30:00Z',
@@ -91,6 +93,7 @@ let demoCommitments: Commitment[] = [
     dueDate: '2026-12-15',
     currentProgress: 12,
     targetGoal: 15,
+    tubeStatus: 'En proceso',
     unitLabel: 'operativos',
     status: 'EN_REVISION',
     updatedAt: '2026-12-05T14:20:00Z',
@@ -104,7 +107,7 @@ let demoCommitments: Commitment[] = [
         progressAdded: 3,
         statusResult: 'EN_REVISION',
         comment: 'Se completaron operativos en sectores Esmeralda, Monjitas Poniente y Parque Coll.',
-        attachmentUrl: 'http://98.95.123.158/static/img/faro_laserena_bg.jpg',
+        attachmentUrl: 'https://98.95.123.158/static/img/faro_laserena_bg.jpg',
         attachmentName: 'operativo_terreno_05dic.jpg',
         attachmentType: 'image',
       },
@@ -123,6 +126,7 @@ let demoCommitments: Commitment[] = [
     dueDate: '2026-11-30',
     currentProgress: 120,
     targetGoal: 120,
+    tubeStatus: 'Realizado',
     unitLabel: 'atenciones',
     status: 'CUMPLIDO',
     updatedAt: '2026-11-29T18:00:00Z',
@@ -152,6 +156,7 @@ let demoCommitments: Commitment[] = [
     dueDate: '2026-12-10',
     currentProgress: 8,
     targetGoal: 20,
+    tubeStatus: 'En proceso',
     unitLabel: 'tramos',
     status: 'OBSERVADO',
     updatedAt: '2026-12-03T12:10:00Z',
@@ -187,7 +192,7 @@ let demoPendingEvidences: PendingEvidence[] = [
     unitLabel: 'operativos',
     description:
       'Se ejecutaron 3 operativos completos con camión tolva y cuadrilla municipal en sectores Esmeralda, Monjitas Poniente y entorno Parque Coll. Se adjunta registro fotográfico de cierre.',
-    attachmentUrl: 'http://98.95.123.158/static/img/faro_laserena_bg.jpg',
+    attachmentUrl: 'https://98.95.123.158/static/img/faro_laserena_bg.jpg',
     attachmentName: 'operativo_terreno_05dic.jpg',
     attachmentMimeType: 'image/jpeg',
     attachmentType: 'image',
@@ -287,19 +292,24 @@ export const demoBackend = {
     const target = demoCommitments[index];
     const nowIso = new Date().toISOString();
 
+    const closing = payload.action === 'solicitar_cierre';
+    if (payload.action !== evidenceAction(target, closing, payload.attachment.kind)) {
+      throw { status: 409, message: 'Actualiza el folio para comprobar la etapa.' };
+    }
+    const status = closing ? 'EN_REVISION' : target.status;
     const updated: Commitment = {
       ...target,
-      status: 'EN_REVISION',
+      status,
       updatedAt: nowIso,
       history: [
         {
           id: `hist-${Date.now()}`,
           date: nowIso,
-          action: 'Avance enviado a revisión',
+          action: closing ? 'Cierre enviado a revisión' :
+            payload.action === 'avance' ? 'Avance guardado' : 'Respaldo adjunto',
           actorName: user.fullName,
           actorRole: 'Funcionario',
-          progressAdded: payload.progressAmount,
-          statusResult: 'EN_REVISION',
+          statusResult: status,
           comment: payload.description,
           attachmentUrl: payload.attachment.uri,
           attachmentName: payload.attachment.name,
@@ -309,6 +319,8 @@ export const demoBackend = {
       ],
     };
     demoCommitments[index] = updated;
+
+    if (!closing) return updated;
 
     const newEvidence: PendingEvidence = {
       id: `ev-${Date.now()}`,
@@ -320,7 +332,7 @@ export const demoBackend = {
       submittedById: user.id,
       submittedByName: user.fullName,
       submittedAt: nowIso,
-      reportedProgress: payload.progressAmount,
+      reportedProgress: Math.max(0, target.targetGoal - target.currentProgress),
       currentCommitmentProgress: target.currentProgress,
       commitmentTargetGoal: target.targetGoal,
       unitLabel: target.unitLabel,
@@ -381,6 +393,7 @@ export const demoBackend = {
         ...comp,
         currentProgress: nextProgress,
         status: nextStatus,
+        tubeStatus: nextStatus === 'CUMPLIDO' ? 'Realizado' : 'En proceso',
         updatedAt: nowIso,
         history: [
           {

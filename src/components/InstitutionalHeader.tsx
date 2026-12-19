@@ -70,7 +70,7 @@ export const InstitutionalHeader: React.FC<InstitutionalHeaderProps> = ({
                 color={COLORS.textInverse}
               />
               <Text style={styles.rolePillText} numberOfLines={1}>
-                {user.role === 'COORDINADOR' ? 'Coordinador' : 'Funcionario'}
+                {user.roleLabel || (user.role === 'COORDINADOR' ? 'Coordinador' : 'Funcionario')}
               </Text>
             </View>
           ) : null}
@@ -134,11 +134,13 @@ const styles = StyleSheet.create({
     height: 32,
   },
   rightGroup: {
+    maxWidth: '55%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   rolePill: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -150,6 +152,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.28)',
   },
   rolePillText: {
+    flexShrink: 1,
     color: COLORS.textInverse,
     fontSize: 11,
     fontWeight: '700',

@@ -1,3 +1,4 @@
+import { evidenceStage } from '../utils/evidenceFlow';
 import React, { useCallback, useState } from 'react';
 import {
   Alert,
@@ -86,10 +87,8 @@ export const CommitmentDetailScreen: React.FC<Props> = ({ route, navigation }) =
     }
   };
 
-  const canRegisterEvidence =
-    commitment &&
-    commitment.status !== 'CUMPLIDO' &&
-    commitment.status !== 'APROBADO';
+  const stage = commitment && evidenceStage(commitment);
+  const canRegisterEvidence = stage && stage.mode !== 'locked' && !errorMessage;
 
   return (
     <View style={styles.container}>
@@ -135,6 +134,16 @@ export const CommitmentDetailScreen: React.FC<Props> = ({ route, navigation }) =
               </View>
             ) : null}
 
+            <View style={[styles.card, SHADOWS.card]}>
+              <Text style={styles.detailValue}>{stage?.hint}</Text>
+              <ProgressBar
+                current={commitment.currentProgress}
+                target={commitment.targetGoal}
+                unitLabel={commitment.unitLabel}
+                status={commitment.status}
+              />
+            </View>
+
             {/* Tarjeta principal de encabezado y descripción */}
             <View style={[styles.card, SHADOWS.card]}>
               <View style={styles.topMetaRow}>
@@ -143,7 +152,8 @@ export const CommitmentDetailScreen: React.FC<Props> = ({ route, navigation }) =
               </View>
 
               <Text style={styles.title}>{commitment.title}</Text>
-              <Text style={styles.description}>{commitment.description}</Text>
+              <Text style={styles.description}>{commitment.intakeBlockReason && commitment.description.startsWith(commitment.intakeBlockReason)
+                ? commitment.description.slice(commitment.intakeBlockReason.length).trim() : commitment.description}</Text>
 
               <View style={styles.divider} />
 
@@ -182,35 +192,10 @@ export const CommitmentDetailScreen: React.FC<Props> = ({ route, navigation }) =
               </View>
             </View>
 
-            {/* Tarjeta Meta vs Avance actual */}
-            <View style={[styles.card, SHADOWS.card]}>
-              <Text style={styles.sectionHeading}>Meta vs. Avance Actual</Text>
-              <View style={styles.kpiRow}>
-                <View style={styles.kpiBox}>
-                  <Text style={styles.kpiLabel}>Avance actual</Text>
-                  <Text style={styles.kpiValue}>{commitment.currentProgress}</Text>
-                  <Text style={styles.kpiUnit}>{commitment.unitLabel}</Text>
-                </View>
-                <View style={styles.kpiSeparator} />
-                <View style={styles.kpiBox}>
-                  <Text style={styles.kpiLabel}>Meta comprometida</Text>
-                  <Text style={styles.kpiValue}>{commitment.targetGoal}</Text>
-                  <Text style={styles.kpiUnit}>{commitment.unitLabel}</Text>
-                </View>
-              </View>
-
-              <ProgressBar
-                current={commitment.currentProgress}
-                target={commitment.targetGoal}
-                unitLabel={commitment.unitLabel}
-                status={commitment.status}
-              />
-            </View>
-
             {/* Historial cronológico */}
             <View style={[styles.card, SHADOWS.card]}>
               <Text style={styles.sectionHeading}>
-                Historial de Acciones y Observaciones
+                Historial del folio
               </Text>
 
               {commitment.history.length === 0 ? (
@@ -314,7 +299,7 @@ export const CommitmentDetailScreen: React.FC<Props> = ({ route, navigation }) =
               ]}
             >
               <PrimaryGradientButton
-                title="Registrar Avance y Evidencia"
+                title={stage.mode === 'backup' ? 'Adjuntar respaldo' : 'Registrar evidencia'}
                 iconName="cloud-upload-outline"
                 iconPosition="left"
                 onPress={() =>
@@ -368,12 +353,14 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   topMetaRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
   codeBadge: {
+    flexShrink: 1,
     fontSize: 12.5,
     fontWeight: '800',
     color: COLORS.burgundy,
@@ -427,39 +414,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: COLORS.textPrimary,
-  },
-  kpiRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.background,
-    borderRadius: RADII.md,
-    paddingVertical: 14,
-    paddingHorizontal: 10,
-  },
-  kpiBox: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  kpiSeparator: {
-    width: 1,
-    height: 44,
-    backgroundColor: COLORS.border,
-  },
-  kpiLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-  },
-  kpiValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  kpiUnit: {
-    fontSize: 11.5,
-    color: COLORS.textSecondary,
-    fontWeight: '500',
   },
   emptyHistoryText: {
     fontSize: 13,
