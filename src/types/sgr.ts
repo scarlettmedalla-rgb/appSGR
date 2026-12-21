@@ -48,6 +48,7 @@ export interface CommitmentHistoryItem {
 }
 
 export interface Commitment {
+  demoDraft?: { avance: string; cierre: string };
   id: string;
   code: string;
   title: string;

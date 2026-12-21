@@ -88,6 +88,7 @@ function normalizeHistoryItem(raw: RawRecord, idx: number): CommitmentHistoryIte
 }
 
 function normalizeCommitment(raw: RawRecord): Commitment {
+  const draft = raw.demo_draft as RawRecord | undefined;
   const rawHistory = (raw.history ?? raw.historial ?? raw.evidencias ?? []) as RawRecord[];
   const delegationObj = (raw.delegation ?? raw.delegacion) as RawRecord | string | undefined;
   const responsibleObj = (raw.responsible ?? raw.responsable) as RawRecord | string | undefined;
@@ -134,6 +135,8 @@ function normalizeCommitment(raw: RawRecord): Commitment {
     unitLabel: String(raw.unit_label ?? raw.unidad ?? 'unidades'),
     status: normalizeStatus(raw.status ?? raw.estado),
     tubeStatus: String(raw.tube_status ?? ''),
+    demoDraft: typeof draft?.avance === 'string' && typeof draft.cierre === 'string'
+      ? { avance: draft.avance, cierre: draft.cierre } : undefined,
     validationStatus: String(raw.validation_status ?? ''),
     intakeBlockReason: String(raw.intake_block_reason ?? ''),
     awaitingReview: raw.awaiting_review === true,

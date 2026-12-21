@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -20,8 +20,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useAuth } from '../context/AuthContext';
 import { commitmentsService } from '../services/commitmentsService';
-import { parseApiError } from '../services/api';
-import { UPLOAD_LIMITS } from '../services/endpoints';
+import { apiClient, parseApiError } from '../services/api';
+import { API_ENDPOINTS, UPLOAD_LIMITS } from '../services/endpoints';
 import { evidenceAction, evidenceReceipt, evidenceStage } from '../utils/evidenceFlow';
 import { Commitment, LocalAttachment, UserProfile } from '../types/sgr';
 import { COLORS, RADII, SHADOWS, SPACING } from '../theme/theme';
@@ -167,7 +167,10 @@ interface FormProps {
 function EvidenceForm({ commitment, user, change, onDone }: FormProps) {
   const stage = evidenceStage(commitment);
   const [closing, setClosing] = useState(false);
-  const [description, setDescription] = useState('');
+  const demo = stage.mode === 'work' ? commitment.demoDraft : undefined;
+  const [description, setDescription] = useState(demo?.avance ?? '');
+  const drafts = useRef(new Map<boolean, { text: string; file: LocalAttachment | null }>());
+  const [loadingExample, setLoadingExample] = useState(Boolean(demo));
   const [attachment, setAttachment] = useState<LocalAttachment | null>(null);
   const [errors, setErrors] = useState<{ attachment?: string }>({});
   const [serverError, setServerError] = useState('');
@@ -177,6 +180,32 @@ function EvidenceForm({ commitment, user, change, onDone }: FormProps) {
   const backup = stage.mode === 'backup' || attachment?.kind === 'pdf';
   const title = closing ? 'Solicitar cierre' : backup ? 'Guardar respaldo' : 'Guardar avance';
   const ready = Boolean(action && attachment && !errors.attachment && description.trim().length >= 4);
+
+  useEffect(() => {
+    if (!demo || drafts.current.has(closing)) return;
+    const controller = new AbortController();
+    const mode = closing ? 'cierre' : 'avance';
+    const load = async () => {
+      try {
+        const path = API_ENDPOINTS.commitments.detail(commitment.id) + 'borrador/' + mode + '/';
+        const { data } = await apiClient.get<{ jpeg: string }>(path, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (!FileSystem.cacheDirectory || !data.jpeg?.startsWith('/9j/')) throw new Error();
+        const name = closing ? 'Orientación.jpg' : 'Filtración.jpg';
+        const uri = FileSystem.cacheDirectory + 'sgr-ejemplo-' + mode + '.jpg';
+        await FileSystem.writeAsStringAsync(uri, data.jpeg, { encoding: FileSystem.EncodingType.Base64 });
+        const info = await FileSystem.getInfoAsync(uri);
+        if (!info.exists || !info.size || info.size > UPLOAD_LIMITS.maxFileSizeBytes) throw new Error();
+        if (!controller.signal.aborted) setAttachment({ uri, name, mimeType: 'image/jpeg', kind: 'image', size: info.size });
+      } catch {
+        if (!controller.signal.aborted) setErrors({ attachment: 'Elige una foto. No se pudo cargar el ejemplo.' });
+      } finally {
+        if (!controller.signal.aborted) setLoadingExample(false);
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [demo, commitment.id, closing]);
 
   const validateAndSetAttachment = async (candidate: {
     uri: string;
@@ -381,11 +410,19 @@ function EvidenceForm({ commitment, user, change, onDone }: FormProps) {
               {[false, true].map(close => (
                 <TouchableOpacity key={String(close)} accessibilityRole="tab"
                   accessibilityState={{ selected: closing === close }}
-                  disabled={submitting} style={[styles.tab, closing === close && styles.active]}
+                  disabled={submitting || loadingExample} style={[styles.tab, closing === close && styles.active]}
                   onPress={() => {
                     if (close && attachment?.kind === 'pdf') {
                       Alert.alert('Se necesita una fotografía', 'Quita el PDF o guárdalo como respaldo antes de solicitar el cierre.');
                       return;
+                    }
+                    if (demo && close !== closing) {
+                      drafts.current.set(closing, { text: description, file: attachment });
+                      const saved = drafts.current.get(close);
+                      setDescription(saved?.text ?? (close ? demo.cierre : demo.avance));
+                      setAttachment(saved?.file ?? null);
+                      setErrors({});
+                      setLoadingExample(!saved);
                     }
                     setClosing(close);
                     setServerError('');
@@ -397,7 +434,7 @@ function EvidenceForm({ commitment, user, change, onDone }: FormProps) {
               ))}
             </View>
           )}
-          <Text style={styles.hint}>{closing
+          <Text style={styles.hint}>{demo && 'Demostración · '}{closing
             ? 'Se enviará a revisión. El compromiso se completa cuando el verificador aprueba el cierre.'
             : backup ? 'El respaldo quedará en el historial sin cambiar la etapa.'
             : 'La foto quedará en el historial y el folio seguirá en proceso.'}</Text>
@@ -410,7 +447,7 @@ function EvidenceForm({ commitment, user, change, onDone }: FormProps) {
             placeholder={closing ? 'Describe el resultado final.' : 'Describe lo realizado en terreno.'}
             placeholderTextColor={COLORS.textMuted} onChangeText={setDescription} />
           <Text style={styles.label}>{backup ? 'Respaldo' : 'Fotografía obligatoria'}</Text>
-          {attachment ? (
+          {loadingExample ? <Text style={styles.hint}>Cargando foto de ejemplo…</Text> : attachment ? (
             <View style={styles.row}>
               {attachment.kind === 'image' ?
                 <Image source={{uri: attachment.uri}} style={styles.preview} resizeMode="cover" /> :
